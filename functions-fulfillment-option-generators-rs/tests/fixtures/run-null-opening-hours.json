@@ -21,9 +21,9 @@
             "logoUrl": "https://cdn.shopify.com/s/files/1/0628/3830/9033/files/shopify_icon_146101.png?v=1706120545"
           }
         ],
-        "servicePoints": [
+        "pickupPoints": [
           {
-            "handle": "service-point-001",
+            "handle": "pickup-point-001",
             "externalId": "001",
             "name": "Toronto Store",
             "address1": "620 King St W",
@@ -42,7 +42,7 @@
             "packageHandle": "package-1",
             "title": "Toronto Store",
             "providerHandle": "shopify-demo-provider",
-            "destinationHandle": "service-point-001",
+            "destinationHandle": "pickup-point-001",
             "metafields": []
           }
         }

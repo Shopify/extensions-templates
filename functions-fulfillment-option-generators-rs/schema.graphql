@@ -47,7 +47,7 @@ type Attribute {
 }
 
 """
-Operating hours of a service point for a specific day of the week. A day
+Operating hours of a pickup point for a specific day of the week. A day
 with no entry is considered closed. Use multiple periods to express
 split schedules (e.g. lunch closures).
 """
@@ -64,16 +64,16 @@ input BusinessHours {
 }
 
 """
-An operating-time period within a single day at a service point.
+An operating-time period within a single day at a pickup point.
 """
 input BusinessHoursPeriod {
   """
-  The time the service point closes.
+  The time the pickup point closes.
   """
   closingTime: TimeWithoutTimezone!
 
   """
-  The time the service point opens.
+  The time the pickup point opens.
   """
   openingTime: TimeWithoutTimezone!
 }
@@ -405,7 +405,7 @@ input CartFulfillmentOptionsGenerateFetchResult {
 """
 The output of the Function `run` target. Contains the operations to
 apply, plus a `References` block with deduplicated lookup tables for
-providers and service points.
+providers and pickup points.
 """
 input CartFulfillmentOptionsGenerateRunResult {
   """
@@ -414,7 +414,7 @@ input CartFulfillmentOptionsGenerateRunResult {
   operations: [Operation!]!
 
   """
-  Deduplicated lookup tables for providers and service points.
+  Deduplicated lookup tables for providers and pickup points.
   """
   references: References
 }
@@ -3124,7 +3124,7 @@ Add a single fulfillment option for a specific package.
 """
 input FulfillmentOptionAddOperation {
   """
-  The specific carrier service level or service point to uniquely identify each fulfillment option in the context
+  The specific carrier service level or pickup point to uniquely identify each fulfillment option in the context
   of a single input package.
   """
   code: String
@@ -3135,9 +3135,9 @@ input FulfillmentOptionAddOperation {
   cost: MoneyV2Output
 
   """
-  Override the destination address by referencing a declared destination in
-  `References.servicePoints` by handle. Required when the package's destination
-  address is a service area.
+  Override the destination address by referencing a `PickupPoint` declared in
+  `References.pickupPoints` by handle. Required when the package's destination
+  address is a pickup point area.
   """
   destinationHandle: Handle
 
@@ -3162,7 +3162,7 @@ input FulfillmentOptionAddOperation {
   providerHandle: Handle
 
   """
-  Human-facing display name, localized. Can be a carrier service level or service point name.
+  Human-facing display name, localized. Can be a carrier service level or pickup point name.
   """
   title: String
 }
@@ -5076,9 +5076,9 @@ A polymorphic address used as the origin or destination of a package.
 
 - `MailingAddress`: a specific buyer-facing mailing address.
 - `Location`: a merchant location, such as a retail store or warehouse.
-- `ServiceArea`: a region (e.g. a pickup-point service area).
+- `PickupPointArea`: the area in which to find a pickup destination. Only used as a destination.
 """
-union PackageAddress = Location | MailingAddress | ServiceArea
+union PackageAddress = Location | MailingAddress | PickupPointArea
 
 """
 A deduplicated package address referenced by a `Handle`. Packages reference
@@ -5095,6 +5095,98 @@ type PackageAddressReference {
   Stable handle identifying this package address reference within the function input.
   """
   handle: Handle!
+}
+
+"""
+A destination not managed by the merchant (such as a locker or partner
+location) where the buyer can collect the package. Returned by the function
+and combines a physical address with operational metadata.
+"""
+input PickupPoint {
+  """
+  Address line 1.
+  """
+  address1: String!
+
+  """
+  Address line 2.
+  """
+  address2: String
+
+  """
+  Operating hours. A day with no entry is considered closed.
+  """
+  businessHours: [BusinessHours!]
+
+  """
+  City.
+  """
+  city: String!
+
+  """
+  Country code.
+  """
+  countryCode: CountryCode!
+
+  """
+  The provider's external id for this pickup point. Required
+  and non-blank.
+  """
+  externalId: String!
+
+  """
+  Stable handle identifying this pickup point within the run result. Referenced
+  by `FulfillmentOptionAddOperation.destinationHandle`.
+  """
+  handle: Handle!
+
+  """
+  Latitude.
+  """
+  latitude: Float!
+
+  """
+  Longitude.
+  """
+  longitude: Float!
+
+  """
+  The name the third-party service has assigned to this pickup point.
+  Identifies the physical location itself.
+  """
+  name: String!
+
+  """
+  Contact phone number for the pickup point.
+  """
+  phone: String
+
+  """
+  Province or state code.
+  """
+  provinceCode: String
+
+  """
+  Postal or ZIP code.
+  """
+  zip: String
+}
+
+"""
+The area in which to find a pickup destination, where the precise address
+is not known up front. Expressed as a radius around a center address. Can
+only be referenced by `Package.destinationAddressHandle`.
+"""
+type PickupPointArea {
+  """
+  The center address of the pickup point area, when known.
+  """
+  address: MailingAddress
+
+  """
+  Radius around the center address, in meters.
+  """
+  radius: Int
 }
 
 """
@@ -5395,19 +5487,19 @@ type PurchasingCompany {
 """
 Deduplicated lookup tables for values that operations reference by
 handle. Grouping references together keeps the payload compact when a
-small number of providers or service points is shared across many
+small number of providers or pickup points is shared across many
 operations.
 """
 input References {
   """
+  Deduplicated list of pickup points referenced by `fulfillmentOptionAdd.destinationHandle`.
+  """
+  pickupPoints: [PickupPoint!] = []
+
+  """
   Deduplicated list of providers referenced by `fulfillmentOptionAdd.providerHandle`.
   """
   providers: [Provider!] = []
-
-  """
-  Deduplicated list of service points referenced by `fulfillmentOptionAdd.destinationHandle`.
-  """
-  servicePoints: [ServicePoint!] = []
 }
 
 """
@@ -5499,98 +5591,6 @@ type SellingPlanAllocationPriceAdjustment {
   where the customer gets 20% off, the price is 6 x $10.00 x 0.80 = $48.00.
   """
   price: MoneyV2!
-}
-
-"""
-A geographical region a package can be sent to (e.g. a pickup-point
-service area) where the precise address may not be known up front. Expressed
-as a radius around a center address.
-"""
-type ServiceArea {
-  """
-  The center address of the service area, when known.
-  """
-  address: MailingAddress
-
-  """
-  Radius around the center address, in meters.
-  """
-  radius: Int
-}
-
-"""
-A third-party service point (such as a pickup-point locker or partner
-location) returned by the function as a package address. Combines a
-physical address with operational metadata.
-"""
-input ServicePoint {
-  """
-  Address line 1.
-  """
-  address1: String!
-
-  """
-  Address line 2.
-  """
-  address2: String
-
-  """
-  Operating hours. A day with no entry is considered closed.
-  """
-  businessHours: [BusinessHours!]
-
-  """
-  City.
-  """
-  city: String!
-
-  """
-  Country code.
-  """
-  countryCode: CountryCode!
-
-  """
-  The provider's external id for this service point. Required
-  and non-blank.
-  """
-  externalId: String!
-
-  """
-  Stable handle identifying this service point within the run result. Referenced
-  by `FulfillmentOptionAddOperation.destinationHandle`.
-  """
-  handle: Handle!
-
-  """
-  Latitude.
-  """
-  latitude: Float!
-
-  """
-  Longitude.
-  """
-  longitude: Float!
-
-  """
-  The name the third-party service has assigned to this service point.
-  Identifies the physical location itself.
-  """
-  name: String!
-
-  """
-  Contact phone number for the service point.
-  """
-  phone: String
-
-  """
-  Province or state code.
-  """
-  provinceCode: String
-
-  """
-  Postal or ZIP code.
-  """
-  zip: String
 }
 
 """
