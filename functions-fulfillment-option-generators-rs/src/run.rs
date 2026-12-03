@@ -29,26 +29,26 @@ fn run(input: schema::run::Input) -> Result<schema::CartFulfillmentOptionsGenera
         return Ok(empty_result());
     };
 
-    // Providers and service points are deduplicated into the `references` block
+    // Providers and pickup points are deduplicated into the `references` block
     // and referenced from operations by their handle, to keep the payload small.
     let provider = build_provider();
-    let service_points: Vec<schema::ServicePoint> = external_api_delivery_points
+    let pickup_points: Vec<schema::PickupPoint> = external_api_delivery_points
         .iter()
-        .filter_map(build_service_point)
+        .filter_map(build_pickup_point)
         .collect();
 
-    // Generate one fulfillment option per service point, for every input package.
+    // Generate one fulfillment option per pickup point, for every input package.
     let mut operations = Vec::new();
     for package in input.packages().iter() {
-        for service_point in service_points.iter() {
+        for pickup_point in pickup_points.iter() {
             operations.push(schema::Operation {
                 fulfillment_option_add: schema::FulfillmentOptionAddOperation {
                     package_handle: package.handle().to_string(),
                     code: None,
-                    title: Some(service_point.name.clone()),
+                    title: Some(pickup_point.name.clone()),
                     instructions: None,
                     provider_handle: Some(provider.handle.clone()),
-                    destination_handle: Some(service_point.handle.clone()),
+                    destination_handle: Some(pickup_point.handle.clone()),
                     cost: None,
                     metafields: Some(vec![]),
                 },
@@ -59,7 +59,7 @@ fn run(input: schema::run::Input) -> Result<schema::CartFulfillmentOptionsGenera
     Ok(schema::CartFulfillmentOptionsGenerateRunResult {
         references: Some(schema::References {
             providers: Some(vec![provider]),
-            service_points: Some(service_points),
+            pickup_points: Some(pickup_points),
         }),
         operations,
     })
@@ -81,14 +81,14 @@ fn build_provider() -> schema::Provider {
     }
 }
 
-fn build_service_point(external_api_delivery_point: &Value) -> Option<schema::ServicePoint> {
+fn build_pickup_point(external_api_delivery_point: &Value) -> Option<schema::PickupPoint> {
     let location = &external_api_delivery_point["location"];
     let address_components = &location["addressComponents"];
     let geometry = &location["geometry"]["location"];
     let point_id = external_api_delivery_point["pointId"].as_str()?;
 
-    Some(schema::ServicePoint {
-        handle: format!("service-point-{point_id}"),
+    Some(schema::PickupPoint {
+        handle: format!("pickup-point-{point_id}"),
         external_id: point_id.to_string(),
         name: external_api_delivery_point["pointName"]
             .as_str()?

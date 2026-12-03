@@ -106,9 +106,9 @@ in the [schema](./schema.graphql). In our demo, we are interested in the cart's 
 API HTTP response status and body, which we specify within the [**run** target input query](./src/run.graphql).
 
 The [**run** target](./src/run.rs) parses the response body and produces fulfillment options in the format specified
-by the `CartFulfillmentOptionsGenerateRunResult` type in the [schema](./schema.graphql). Providers and service points are deduplicated into
+by the `CartFulfillmentOptionsGenerateRunResult` type in the [schema](./schema.graphql). Providers and pickup points are deduplicated into
 the `references` block and referenced from `fulfillmentOptionAdd` operations by their handle, to keep the payload
-small. One fulfillment option is generated per service point, for every input package.
+small. One fulfillment option is generated per pickup point, for every input package.
 
 #### Run target input/output example
 
@@ -139,9 +139,9 @@ small. One fulfillment option is generated per service point, for every input pa
         "logoUrl": "https://cdn.shopify.com/s/files/1/0628/3830/9033/files/shopify_icon_146101.png?v=1706120545"
       }
     ],
-    "servicePoints": [
+    "pickupPoints": [
       {
-        "handle": "service-point-001",
+        "handle": "pickup-point-001",
         "externalId": "001",
         "name": "Toronto Store",
         "address1": "620 King St W",
@@ -179,7 +179,7 @@ small. One fulfillment option is generated per service point, for every input pa
         "title": "Toronto Store",
         "instructions": null,
         "providerHandle": "shopify-demo-provider",
-        "destinationHandle": "service-point-001",
+        "destinationHandle": "pickup-point-001",
         "cost": null,
         "metafields": []
       }
