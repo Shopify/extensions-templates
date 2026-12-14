@@ -49,6 +49,7 @@ fn run(input: schema::run::Input) -> Result<schema::CartFulfillmentOptionsGenera
                     instructions: None,
                     provider_handle: Some(provider.handle.clone()),
                     destination_handle: Some(pickup_point.handle.clone()),
+                    destination_ready_window: None,
                     cost: None,
                     metafields: Some(vec![]),
                 },
