@@ -16,14 +16,9 @@ Scale the Functions resource limits based on the field's length.
 directive @scaleLimits(rate: Float!) on FIELD_DEFINITION
 
 """
-Represents an app.
+Requires that exactly one field must be supplied and that field must not be `null`.
 """
-type App {
-  """
-  The ID of the app.
-  """
-  id: ID!
-}
+directive @oneOf on INPUT_OBJECT
 
 """
 A custom property. Attributes are used to store additional information about a Shopify resource, such as
@@ -403,6 +398,17 @@ input CartFulfillmentOptionsGenerateFetchResult {
 }
 
 """
+The prepare target result. Your Function must return this data structure when
+computing the input query variables for the run target.
+"""
+input CartFulfillmentOptionsGeneratePrepareResult {
+  """
+  The input query variables for the run target, as a JSON object whose keys are variable names.
+  """
+  variables: JSON!
+}
+
+"""
 The output of the Function `run` target. Contains the operations to
 apply, plus a `References` block with deduplicated lookup tables for
 providers and pickup points.
@@ -509,7 +515,8 @@ type CartLineCost {
   subtotalAmount: MoneyV2!
 
   """
-  The total cost of items in a cart.
+  The total cost of items in a cart, after any line-level discounts included in the function's input.
+  Order-level discounts aren't subtracted.
   """
   totalAmount: MoneyV2!
 }
@@ -1854,11 +1861,6 @@ enum CountryCode {
   UM
 
   """
-  Unknown country code.
-  """
-  UNKNOWN__
-
-  """
   United States.
   """
   US
@@ -1978,7 +1980,7 @@ enum CurrencyCode {
   """
   Netherlands Antillean Guilder.
   """
-  ANG
+  ANG @deprecated(reason: "Use `XCG` instead.")
 
   """
   Angolan Kwanza (AOA).
@@ -2736,6 +2738,11 @@ enum CurrencyCode {
   XCD
 
   """
+  Caribbean Guilder (XCG).
+  """
+  XCG
+
+  """
   West African CFA franc (XOF).
   """
   XOF
@@ -2948,7 +2955,24 @@ type DeliverableCartLine {
   ): Attribute
 
   """
-  The ID of the cart line.
+  The line in `cart.lines` that this deliverable line belongs to. When a bundle is modeled as a single
+  `cart.lines` entry, each bundle component will appear as an individual deliverable line, pointing to the
+  same bundle cart line. Returns `null` when the deliverable line has no corresponding entry in
+  `cart.lines`, which can happen when the complete bundle is no longer in the cart, for example after an order
+  edit. Functions should handle a `null` value.
+  """
+  cartLine: CartLine
+
+  """
+  The cost of this deliverable line, as determined by checkout. This can differ from the cost of its
+  `cartLine`. For example, when a bundle with multiple components is modeled as a single `cart.lines`
+  entry, each component's deliverable line has its own cost, while the bundle's cart line has the cost
+  of the whole bundle.
+  """
+  cost: CartLineCost!
+
+  """
+  The ID of the deliverable line.
   """
   id: ID!
 
@@ -2959,6 +2983,22 @@ type DeliverableCartLine {
 
   """
   The quantity of the item that the customer intends to purchase.
+  """
+  quantity: Int!
+}
+
+"""
+A deliverable line represents merchandise to fulfill. This type specifies the
+quantity of that merchandise included in a package.
+"""
+type DeliverableLineQuantity {
+  """
+  The cart deliverable line ID.
+  """
+  deliverableLineId: ID!
+
+  """
+  The number of units of the deliverable line included in the package. Will be a positive number.
   """
   quantity: Int!
 }
@@ -2996,6 +3036,52 @@ enum DeliveryMethod {
   Shipping.
   """
   SHIPPING
+}
+
+"""
+A time at which the items are expected to be at the destination and ready for the next step in the fulfillment
+plan. Exactly one field must be set: choose the representation that matches the meaning of the estimate.
+Shopify resolves destination-local values and offsets in elapsed seconds to the corresponding readiness times.
+"""
+input DestinationReadyTime @oneOf {
+  """
+  A calendar date in the destination location's timezone.
+  """
+  date: Date
+
+  """
+  An absolute instant with UTC offset specified.
+  """
+  dateTime: DateTime
+
+  """
+  A date and wall-clock time interpreted using the destination location's timezone rules at arrival.
+  """
+  dateTimeWithoutTimezone: DateTimeWithoutTimezone
+
+  """
+  Elapsed seconds after the package's estimated fulfillment start (`Package.fulfillmentStart`), independent of
+  timezone offset changes. Must be zero or greater.
+  """
+  fulfillmentStartOffsetSeconds: Int
+}
+
+"""
+The window in which the items are expected to be at the destination and ready for the next
+step in the fulfillment plan. It describes fulfillment, not a delivery promise.
+"""
+input DestinationReadyWindow {
+  """
+  The latest expected readiness time. Set equal to start for a single expected readiness time.
+  """
+  end: DestinationReadyTime!
+
+  """
+  The earliest expected time the items will be at the destination and ready for the next step in the
+  fulfillment plan. A zero offset (`fulfillmentStartOffsetSeconds: 0`) means that the items may be ready
+  immediately at the package's estimated fulfillment start.
+  """
+  start: DestinationReadyTime!
 }
 
 """
@@ -3125,7 +3211,8 @@ Add a single fulfillment option for a specific package.
 input FulfillmentOptionAddOperation {
   """
   The specific carrier service level or pickup point to uniquely identify each fulfillment option in the context
-  of a single input package.
+  of a single input package. Must be valid UTF-8 or ASCII text, 1 to 255 characters long, with no leading or
+  trailing whitespace and no control or invisible format characters.
   """
   code: String
 
@@ -3140,6 +3227,12 @@ input FulfillmentOptionAddOperation {
   address is a pickup point area.
   """
   destinationHandle: Handle
+
+  """
+  The estimated window when the items will be at this option's destination and ready for collection or
+  the next step in the fulfillment plan. Null means no estimate is provided.
+  """
+  destinationReadyWindow: DestinationReadyWindow
 
   """
   Instructions shown to the buyer about how to receive the package, localized.
@@ -3196,17 +3289,7 @@ type FulfillmentOptionGenerator implements HasMetafields {
 }
 
 """
-Represents a fulfillment service that prepares and ships orders on behalf of the store owner.
-"""
-type FulfillmentService {
-  """
-  The app associated with this fulfillment service.
-  """
-  app: App
-}
-
-"""
-A function-scoped handle to a refer a resource.
+A function-scoped handle to refer to a resource.
 The Handle type appears in a JSON response as a String, but it is not intended to be human-readable.
 Example value: `"10079785100"`
 """
@@ -3425,7 +3508,7 @@ type Input {
   fetchResult: HttpResponse @restrictTarget(only: ["cart.fulfillment-options.generate.run"])
 
   """
-  The backend `DeliveryOptionGenerator` record this function instance is
+  The backend `FulfillmentOptionGenerator` record this function instance is
   bound to. Includes the metafields associated with the generator.
   """
   fulfillmentOptionGenerator: FulfillmentOptionGenerator!
@@ -3440,7 +3523,7 @@ type Input {
 
   """
   The packages the function should produce fulfillment options for. Each package
-  has an origin, a destination, and a set of cart-line quantities.
+  has an origin, a destination, and a set of deliverable-line quantities.
   """
   packages: [Package!]! @scaleLimits(rate: 0.05)
 
@@ -3537,7 +3620,7 @@ enum LanguageCode {
   BM
 
   """
-  Bangla.
+  Bengali.
   """
   BN
 
@@ -4062,7 +4145,7 @@ enum LanguageCode {
   SQ
 
   """
-  Serbian.
+  Serbian (Latin).
   """
   SR
 
@@ -4198,21 +4281,6 @@ enum LanguageCode {
 }
 
 """
-A quantity of a single cart line included in a package.
-"""
-type LineQuantity {
-  """
-  The cart line ID.
-  """
-  lineId: ID!
-
-  """
-  The number of units of the line included in the package. Will be a positive number.
-  """
-  quantity: Int!
-}
-
-"""
 Local pickup settings associated with a location.
 """
 type LocalPickup {
@@ -4247,7 +4315,7 @@ type LocalTime {
   """
   dateTimeBefore(
     """
-    The date and time to compare against, assumed to be in the timezone of the parent timezone.
+    The date and time to compare against, assumed to be in the timezone of the parent object.
     """
     dateTime: DateTimeWithoutTimezone!
   ): Boolean!
@@ -4257,12 +4325,12 @@ type LocalTime {
   """
   dateTimeBetween(
     """
-    The upper bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The upper bound time to compare against, assumed to be in the timezone of the parent object.
     """
     endDateTime: DateTimeWithoutTimezone!
 
     """
-    The lower bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The lower bound time to compare against, assumed to be in the timezone of the parent object.
     """
     startDateTime: DateTimeWithoutTimezone!
   ): Boolean!
@@ -4272,7 +4340,7 @@ type LocalTime {
   """
   timeAfter(
     """
-    The time to compare against, assumed to be in the timezone of the parent timezone.
+    The time to compare against, assumed to be in the timezone of the parent object.
     """
     time: TimeWithoutTimezone!
   ): Boolean!
@@ -4282,7 +4350,7 @@ type LocalTime {
   """
   timeBefore(
     """
-    The time to compare against, assumed to be in the timezone of the parent timezone.
+    The time to compare against, assumed to be in the timezone of the parent object.
     """
     time: TimeWithoutTimezone!
   ): Boolean!
@@ -4292,12 +4360,12 @@ type LocalTime {
   """
   timeBetween(
     """
-    The upper bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The upper bound time to compare against, assumed to be in the timezone of the parent object.
     """
     endTime: TimeWithoutTimezone!
 
     """
-    The lower bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The lower bound time to compare against, assumed to be in the timezone of the parent object.
     """
     startTime: TimeWithoutTimezone!
   ): Boolean!
@@ -4324,9 +4392,29 @@ type Localization {
   language: Language!
 
   """
-  The market of the active localized experience.
+  The market that applies to the buyer's country. In cases where multiple
+  markets match, this returns the most-specific country region market.
   """
   market: Market! @deprecated(reason: "This `market` field will be removed in a future version of the API.")
+
+  """
+  The resolved market metafield based on the markets for the active localized experience.
+  """
+  marketsMetafield(
+    """
+    The unique identifier for the metafield within its namespace. A metafield is composed of a
+    namespace and a key, in the format `namespace.key`.
+    """
+    key: String!
+
+    """
+    A category that organizes a group of metafields. Namespaces are used to prevent naming conflicts
+    between different apps or different parts of the same app. If omitted, then the
+    [app-reserved namespace](https://shopify.dev/docs/apps/build/custom-data/ownership)
+    is used.
+    """
+    namespace: String
+  ): Metafield
 }
 
 """
@@ -4552,11 +4640,6 @@ type Location implements HasMetafields {
   address: LocationAddress!
 
   """
-  The fulfillment service, if any, that's associated with the location.
-  """
-  fulfillmentService: FulfillmentService
-
-  """
   The location handle.
   """
   handle: Handle!
@@ -4715,7 +4798,8 @@ type MailingAddress {
   longitude: Float
 
   """
-  The market of the address.
+  The market that applies to the address's country. In cases where multiple
+  markets match, this returns the most-specific country region market.
   """
   market: Market @deprecated(reason: "This `market` field will be removed in a future version of the API.")
 
@@ -4760,11 +4844,6 @@ type Market implements HasMetafields {
   id: ID!
 
   """
-  The manager of the market, if the accessing app is the market’s manager. Otherwise, this will be null.
-  """
-  manager: MarketManager
-
-  """
   A [custom field](https://shopify.dev/docs/apps/build/custom-data) that stores additional information
   about a Shopify resource, such as products, orders, and
   [many more](https://shopify.dev/docs/api/admin-graphql/latest/enums/MetafieldOwnerType).
@@ -4791,17 +4870,6 @@ type Market implements HasMetafields {
   A geographic region which comprises a market.
   """
   regions: [MarketRegion!]!
-}
-
-"""
-The entity that manages a particular market.
-"""
-type MarketManager {
-  """
-  The identity of the manager. This can either be `merchant` if the market is
-  manually managed by the merchant or an ID of the app responsible for managing the market.
-  """
-  identifier: String!
 }
 
 """
@@ -4924,6 +4992,11 @@ type Metaobject {
   handle: String!
 
   """
+  A [globally-unique ID](https://shopify.dev/docs/api/usage/gids) for the metaobject.
+  """
+  id: ID!
+
+  """
   The type of the metaobject.
   """
   type: String!
@@ -4983,7 +5056,7 @@ type MoneyV2 {
 
   """
   The three-letter currency code that represents a world currency used in a store. Currency codes
-  include standard [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
+  include [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
   and non-standard codes. For example, USD.
   """
   currencyCode: CurrencyCode!
@@ -5003,7 +5076,7 @@ input MoneyV2Output {
 
   """
   The three-letter currency code that represents a world currency used in a store. Currency codes
-  include standard [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
+  include [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
   and non-standard codes. For example, USD.
   """
   currencyCode: CurrencyCode!
@@ -5013,6 +5086,16 @@ input MoneyV2Output {
 The root mutation for the API.
 """
 type MutationRoot {
+  """
+  Handles the Function result for the cart.fulfillment-options.generate.prepare target.
+  """
+  cartFulfillmentOptionsGeneratePrepare(
+    """
+    The result of the Function.
+    """
+    result: CartFulfillmentOptionsGeneratePrepareResult!
+  ): Void!
+
   """
   Handles the Function result for the cart.fulfillment-options.generate.fetch target.
   """
@@ -5045,25 +5128,32 @@ input Operation {
 }
 
 """
-A set of cart-line quantities traveling together from a single origin
+A set of deliverable-line quantities traveling together from a single origin
 address to a single destination address. The function generates one or
 more fulfillment options per package.
 """
 type Package {
+  """
+  The deliverable line quantities included in the package.
+  """
+  deliverableLineQuantities: [DeliverableLineQuantity!]!
+
   """
   Handle of the package's destination address reference in `addressReferences`.
   """
   destinationAddressHandle: Handle!
 
   """
+  When Shopify estimates that fulfillment of the package will be ready to start, in the origin's timezone.
+  If no processing time is modeled, this is the time of the function invocation.
+  `DestinationReadyTime.fulfillmentStartOffsetSeconds` counts elapsed seconds from this time.
+  """
+  fulfillmentStart: LocalTime!
+
+  """
   Stable handle identifying the package within the function input.
   """
   handle: Handle!
-
-  """
-  The cart-line quantities included in the package.
-  """
-  lineQuantities: [LineQuantity!]!
 
   """
   Handle of the package's origin address reference in `addressReferences`.
@@ -5642,6 +5732,32 @@ type Shop implements HasMetafields {
     """
     id: ID
   ): Metaobject
+
+  """
+  Search metaobjects of a single type, optionally by handle or ID. Returns at
+  most `first` results in ascending handle order; an empty list means no entries
+  matched. Only app-owned metaobjects with the $app reserved prefix are
+  accessible to functions.
+  """
+  metaobjects(
+    """
+    Maximum number of results (1-20). Must be a literal value; variables are not supported.
+    """
+    first: Int!
+
+    """
+    Filters metaobject entries by handle or ID. Supported terms: `handle:{handle}`, `handle:"{handle}"`,
+    the prefix `handle:{prefix}*`, `id:{id}`, `id:"{id}"`, and the quoted GID
+    `id:"gid://shopify/Metaobject/{id}"`, combined with `AND` or `OR`. A space between two terms is `AND`.
+    Omit the query to return entries of the type.
+    """
+    query: String
+
+    """
+    The metaobject type to search.
+    """
+    type: String!
+  ): [Metaobject!]!
 }
 
 """
