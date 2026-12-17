@@ -46,7 +46,6 @@ fn run(input: schema::run::Input) -> Result<schema::CartFulfillmentOptionsGenera
                     package_handle: package.handle().to_string(),
                     code: None,
                     title: Some(pickup_point.name.clone()),
-                    instructions: None,
                     provider_handle: Some(provider.handle.clone()),
                     destination_handle: Some(pickup_point.handle.clone()),
                     destination_ready_window: None,

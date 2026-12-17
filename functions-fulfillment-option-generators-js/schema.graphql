@@ -3235,11 +3235,6 @@ input FulfillmentOptionAddOperation {
   destinationReadyWindow: DestinationReadyWindow
 
   """
-  Instructions shown to the buyer about how to receive the package, localized.
-  """
-  instructions: String
-
-  """
   Metafields associated with the fulfillment option.
   """
   metafields: [MetafieldOutput!] = []

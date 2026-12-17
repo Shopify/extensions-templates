@@ -177,7 +177,6 @@ small. One fulfillment option is generated per pickup point, for every input pac
         "packageHandle": "package-1",
         "code": null,
         "title": "Toronto Store",
-        "instructions": null,
         "providerHandle": "shopify-demo-provider",
         "destinationHandle": "pickup-point-001",
         "cost": null,
